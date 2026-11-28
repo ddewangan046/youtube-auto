@@ -1,0 +1,13 @@
+output/
+.env
+tokens/
+client_secret.json
+*.part
+*.log
+__pycache__/
+*.pyc
+assets/cache/
+assets/music/*.mp3
+assets/fonts/*.ttf
+data/analytics.json
+.DS_Store

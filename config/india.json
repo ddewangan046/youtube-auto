@@ -1,0 +1,62 @@
+{
+  "name": "India Channel",
+  "geo": "IN",
+  "language": "hi-IN",
+  "audience": "Indian audience, 18-45, Hindi bolne wale viewers jo kahaniyan, rahasy aur gyaan pasand karte hain",
+  "voice": "hi-IN-MadhurNeural",
+  "voice_rate": "-4%",
+  "voice_pitch": "-2Hz",
+  "style": "cinematic documentary, dramatic Hindi narration, high retention, story-driven",
+  "niche_hint": "rahasy, itihas, vigyan, paisa, technology, psychology, anokhi jagah, viral kahaniyan",
+  "boost_keywords": [
+    "rahasy",
+    "raaz",
+    "kahani",
+    "itihas",
+    "kya hua",
+    "gayab",
+    "mil gaya",
+    "kyun",
+    "sach",
+    "anokha",
+    "isro",
+    "vigyan",
+    "khoj",
+    "technology",
+    "business",
+    "company",
+    "ancient",
+    "science",
+    "space"
+  ],
+  "avoid_keywords": [
+    "rajniti",
+    "chunav",
+    "modi",
+    "rahul",
+    "bjp",
+    "congress party",
+    "dharam",
+    "mandir",
+    "masjid",
+    "film gossip",
+    "crime scene",
+    "killed"
+  ],
+  "fallback_topics": [
+    "Wo jahaz jo bina nishan gayab ho gaya",
+    "Is veeran shehar par aaj bhi pahra kyun hai",
+    "Wo aadmi jisne galti se ek desh bech diya"
+  ],
+  "target_minutes": 6,
+  "category_id": "27",
+  "privacy": "private",
+  "colors": [
+    "#1a0b05",
+    "#5a2408",
+    "#ff9933"
+  ],
+  "thumbnail_accent": "#ff9933",
+  "channel_tag": "@YourIndiaChannel",
+  "publish_hour_utc": 12
+}

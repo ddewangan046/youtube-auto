@@ -1,0 +1,1 @@
+"""youtube-auto core package."""
