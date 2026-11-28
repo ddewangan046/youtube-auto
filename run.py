@@ -92,7 +92,13 @@ def build_video(cfg, sc, job, fast=False, max_scenes=None):
     state.set_stage(job, "outro", "running")
     outro_info = None
     if cfg.get("outro", True):
-        outro_info = outro_mod.prepare(cfg, work, fast=fast)
+        last_media = media[-1] if media else None
+        bg = None
+        if isinstance(last_media, (list, tuple)) and last_media:
+            bg = last_media[-1].get("src")
+        elif isinstance(last_media, dict):
+            bg = last_media.get("src")
+        outro_info = outro_mod.prepare(cfg, work, fast=fast, bg=bg)
         print(f"Outro  : {outro_info['text']}")
         state.set_stage(
             job, "outro", "done",

@@ -96,11 +96,11 @@ def _concat(clips, durs, out, trans=0.6, trans_list=None, preset="veryfast", crf
     fc, prev, off = [], "0:v", 0.0
     for i in range(1, len(clips)):
         t = times[i - 1]
+        off += durs[i - 1]
         fc.append(
             f"[{prev}][{i}:v]xfade=transition=fade:duration={t:.3f}:offset={off:.3f}[v{i}]"
         )
         prev = f"v{i}"
-        off += durs[i - 1]
 
     run(
         ["ffmpeg", "-y"] + inputs
@@ -196,7 +196,7 @@ def _final(work, video, voice_path, music, total, out, w, h, crf, preset, logo=N
     inputs = ["-i", video, "-i", voice_path]
     use_logo = bool(logo and os.path.exists(logo))
     if use_logo:
-        inputs += ["-loop", "1", "-i", logo]
+        inputs += ["-loop", "1", "-t", f"{total:.3f}", "-i", logo]
         fc.append(f"{vmap}[2:v]overlay=0:0:format=auto[v]")
         vmap = "[v]"
 
@@ -222,7 +222,7 @@ def _final(work, video, voice_path, music, total, out, w, h, crf, preset, logo=N
         "-map", vmap, "-map", "[a]",
         "-c:v", "libx264", "-preset", preset, "-crf", crf,
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-        "-shortest", "-movflags", "+faststart", out,
+        "-t", f"{total:.3f}", "-shortest", "-movflags", "+faststart", out,
     ]
     run(cmd, cwd=work)
 
@@ -246,9 +246,9 @@ def render(work, audios, media, words, cfg, fast=False, trans=0.6,
         if not visuals:
             visuals = [{"src": "", "kind": "image", "source": "missing"}]
         n = len(visuals)
-        scene_len = durs[i] + (trans if i < len(audios) - 1 or has_outro else 0.0)
-        subtrans = min(0.35, scene_len / (4.0 * max(1, n))) if n > 1 else 0.0
-        sublen = (scene_len + (n - 1) * subtrans) / n
+        sublen = durs[i] / n
+        subtrans = min(0.30, sublen / 4.0) if n > 1 else 0.0
+        boundary = trans if (i < len(audios) - 1 or has_outro) else 0.0
 
         for j, v in enumerate(visuals):
             name = f"clip_{i:02d}_{j:02d}.mp4" if n > 1 else f"clip_{i:02d}.mp4"
@@ -262,13 +262,20 @@ def render(work, audios, media, words, cfg, fast=False, trans=0.6,
                     cfg, os.path.join(work, f"bg_{i:02d}_{j:02d}.jpg"),
                     seed=i * 10 + j, w=w, h=h,
                 )
-            _scene_clip(src, v.get("kind", "image"), sublen, out, w, h, crf, idx=i + j)
+            # xfade ke liye previous clip ko transition jitna lamba rakho,
+            # warna cut ke time freeze ho jata hai.
+            actual = sublen
+            if j < n - 1:
+                actual += subtrans
+            elif boundary:
+                actual += boundary
+            _scene_clip(src, v.get("kind", "image"), actual, out, w, h, crf, idx=i + j)
             clips.append(out)
             cdurs.append(sublen)
             if j < n - 1:
                 trans_list.append(subtrans)
-        if i < len(audios) - 1 or has_outro:
-            trans_list.append(trans)
+        if boundary:
+            trans_list.append(boundary)
 
     if has_outro:
         oclip = os.path.join(work, "clip_outro.mp4")
