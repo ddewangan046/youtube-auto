@@ -234,6 +234,24 @@ def make_bg(query, cfg, out, seed=0, w=1920, h=1080):
 
 # ---------------- main ----------------
 
+def _credit(cache, path, info):
+    """Source/license registry har downloaded asset ke liye."""
+    p = os.path.join(cache, "CREDITS.json")
+    d = {}
+    if os.path.exists(p):
+        try:
+            with open(p, encoding="utf-8") as f:
+                d = json.load(f)
+        except Exception:
+            d = {}
+    d[os.path.basename(path)] = info
+    try:
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
 def _img_ok(path):
     """Scan/book page/बहुत पतली image reject karo."""
     try:
@@ -337,7 +355,9 @@ def _try_stock(query, cfg, cache):
     if pkey:
         try:
             for v in _pexels(query, pkey):
-                return _download(v["url"], _cache(cache, v["url"], ".mp4")), "video", "pexels"
+                p = _download(v["url"], _cache(cache, v["url"], ".mp4"))
+                _credit(cache, p, {"source": "pexels", "license": "Pexels License", "page": v["url"]})
+                return p, "video", "pexels"
         except Exception as e:
             log(f"pexels fail '{query}': {type(e).__name__}")
 
@@ -345,7 +365,9 @@ def _try_stock(query, cfg, cache):
     if bkey:
         try:
             for v in _pixabay(query, bkey):
-                return _download(v["url"], _cache(cache, v["url"], ".mp4")), "video", "pixabay"
+                p = _download(v["url"], _cache(cache, v["url"], ".mp4"))
+                _credit(cache, p, {"source": "pixabay", "license": "Pixabay License", "page": v["url"]})
+                return p, "video", "pixabay"
         except Exception as e:
             log(f"pixabay fail '{query}': {type(e).__name__}")
     return None
@@ -360,7 +382,13 @@ def _try_wikimedia(query, cache, used, want_video, historic=False):
                 if v["url"] in used:
                     continue
                 ext = os.path.splitext(v["url"])[1].lower() or ".webm"
-                return _download(v["url"], _cache(cache, v["url"], ext)), "video", "wikimedia"
+                p = _download(v["url"], _cache(cache, v["url"], ext))
+                _credit(cache, p, {
+                    "source": "wikimedia", "title": v.get("title"),
+                    "page": "https://commons.wikimedia.org/wiki/" + str(v.get("title") or "").replace(" ", "_"),
+                    "license": "see Commons file page",
+                })
+                return p, "video", "wikimedia"
         except Exception as e:
             log(f"wikimedia video fail '{query}': {type(e).__name__}")
 
@@ -376,6 +404,11 @@ def _try_wikimedia(query, cache, used, want_video, historic=False):
             p = _download(url, _cache(cache, url, ".jpg"))
             p = _autocrop(p)
             if _img_ok(p):
+                page = "https://commons.wikimedia.org/wiki/" + str(im.get("title") or "").replace(" ", "_")
+                _credit(cache, p, {
+                    "source": "wikimedia", "title": im.get("title"),
+                    "page": page, "license": "see Commons file page",
+                })
                 return p, "image", "wikimedia-img"
     except Exception as e:
         log(f"wikimedia image fail '{query}': {type(e).__name__}")
@@ -396,6 +429,13 @@ def _try_openverse(query, cache, used, historic=False):
             p = _download(im["url"], _cache(cache, im["url"], ".jpg"))
             p = _autocrop(p)
             if _img_ok(p):
+                _credit(cache, p, {
+                    "source": "openverse",
+                    "title": im.get("title"),
+                    "creator": im.get("creator"),
+                    "page": im.get("foreign_landing_url"),
+                    "license": im.get("license"),
+                })
                 return p, "image", "openverse"
     except Exception as e:
         log(f"openverse fail '{query}': {type(e).__name__}")

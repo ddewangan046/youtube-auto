@@ -6,7 +6,7 @@ import json
 import os
 import time
 
-from . import config, seo, state, trends
+from . import config, factcheck, seo, state, trends
 from .utils import log, slugify
 
 
@@ -40,6 +40,11 @@ def run_once(channel="usa", topic=None, fast=False, notify=True, max_scenes=None
     work = os.path.join(str(state.OUTPUT), job["id"])
     with open(os.path.join(work, "script.json"), "w", encoding="utf-8") as f:
         json.dump(sc, f, ensure_ascii=False, indent=2)
+
+    fc = factcheck.check(cfg, sc)
+    state.set_stage(job, "factcheck", "review" if fc["flags"] else "done", **fc)
+    for f in fc["flags"]:
+        log(f"factcheck: {f}")
 
     job["meta"] = {
         "title": sc["title"],

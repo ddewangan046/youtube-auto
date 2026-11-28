@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from core import config, state, trends, script as scriptmod  # noqa: E402
+from core import config, state, trends, script as scriptmod, factcheck  # noqa: E402
 from core.utils import load_dotenv, slugify  # noqa: E402
 
 
@@ -176,6 +176,11 @@ def cmd_run(args):
     jobdir = os.path.join(str(state.OUTPUT), job["id"])
     with open(os.path.join(jobdir, "script.json"), "w", encoding="utf-8") as f:
         json.dump(sc, f, ensure_ascii=False, indent=2)
+
+    fc = factcheck.check(cfg, sc)
+    state.set_stage(job, "factcheck", "review" if fc["flags"] else "done", **fc)
+    for f in fc["flags"]:
+        print(f"  ! factcheck: {f}")
 
     job["meta"] = {
         "title": sc["title"],

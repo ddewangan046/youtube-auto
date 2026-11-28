@@ -74,7 +74,8 @@ trend → script → factcheck* → voice → visuals → music → edit → thu
       → seo → qc → approve → upload → analytics → strategy
 ```
 
-`factcheck` stage reserved for manual review of factual claims before publish.
+`factcheck` stage runs auto flags (absolute claims, numbers, unknown entities,
+advice/copyright risk) and marks the job **review**; final judgement is human.
 
 **Visual sources (all free):** Wikimedia Commons, Openverse, Pexels key,
 Pixabay key, procedural fallback. Book-page scans reject hote hain, painting
