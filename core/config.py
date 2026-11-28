@@ -22,6 +22,9 @@ def load(channel):
     cfg.setdefault("colors", ["#0a1428", "#123055", "#f0a500"])
     cfg.setdefault("thumbnail_accent", "#f0a500")
     cfg.setdefault("channel_tag", "")
+    cfg.setdefault("visuals_per_scene", 2)
+    cfg.setdefault("logo", True)
+    cfg.setdefault("outro", True)
     cfg["root"] = str(ROOT)
     return cfg
 

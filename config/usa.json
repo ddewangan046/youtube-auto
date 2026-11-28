@@ -73,5 +73,8 @@
   ],
   "thumbnail_accent": "#f0a500",
   "channel_tag": "@YourUSAChannel",
+  "visuals_per_scene": 2,
+  "logo": true,
+  "outro": true,
   "publish_hour_utc": 15
 }

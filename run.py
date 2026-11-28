@@ -51,6 +51,7 @@ def print_script(sc):
 
 def build_video(cfg, sc, job, fast=False, max_scenes=None):
     from core import editor, thumbnail, visuals, voice, qc, seo
+    from core import logo as logomod, outro as outro_mod
     from core import music as musicmod
 
     scenes = sc["scenes"][:max_scenes] if max_scenes else sc["scenes"]
@@ -88,9 +89,28 @@ def build_video(cfg, sc, job, fast=False, max_scenes=None):
         print("Music   : procedural ambient bed (koi track nahi mila)")
     state.set_stage(job, "music", "done", track=tracks[0]["title"] if tracks else "procedural")
 
+    state.set_stage(job, "outro", "running")
+    outro_info = None
+    if cfg.get("outro", True):
+        outro_info = outro_mod.prepare(cfg, work, fast=fast)
+        print(f"Outro  : {outro_info['text']}")
+        state.set_stage(
+            job, "outro", "done",
+            duration=round(outro_info["duration"], 2),
+            text=outro_info["text"],
+        )
+    else:
+        state.set_stage(job, "outro", "skipped")
+
+    logo_path = None
+    if cfg.get("logo", True):
+        lw, lh = (1280, 720) if fast else (1920, 1080)
+        logo_path = logomod.make(cfg, os.path.join(work, "logo.png"), lw, lh)
+
     state.set_stage(job, "edit", "running")
     video = editor.render(
-        work, audios, media, words, cfg, fast=fast, scenes=scenes, music_path=mpath
+        work, audios, media, words, cfg, fast=fast, scenes=scenes,
+        music_path=mpath, logo=logo_path, outro=outro_info,
     )
     state.set_stage(job, "edit", "done", video=video)
 
@@ -415,7 +435,21 @@ def cmd_reject(args):
     print(f"REJECTED ❌  {job['id']}")
     if args.note:
         print(f"  reason: {args.note}")
-    print("  Sudhaar ke liye: --job <id> --full (dobara render)")
+    if args.no_improve:
+        print("  Manual rebuild: --improve <id>  ya  --job <id> --full")
+        return
+    from core import improve
+
+    improve.rebuild(job["id"], fast=args.fast, note=args.note or "")
+
+
+def cmd_improve(args):
+    from core import improve
+
+    job = improve.rebuild(args.improve, fast=args.fast, note=args.note or "")
+    print(f"IMPROVED ✅  {job['id']}")
+    print(f"  visuals/scene: {((job.get('stage_data') or {}).get('improve') or {}).get('visuals_per_scene')}")
+    print(f"  next: python run.py --approve {job['id']}")
 
 
 def cmd_pending(args):
@@ -452,7 +486,9 @@ def main():
     p.add_argument("--clean", metavar="JOB_ID", help="temporary assets delete karo")
     p.add_argument("--qc", metavar="JOB_ID", help="video ka quality check chalao")
     p.add_argument("--approve", metavar="JOB_ID", help="video approve karo (upload ke liye)")
-    p.add_argument("--reject", metavar="JOB_ID", help="video reject karo")
+    p.add_argument("--reject", metavar="JOB_ID", help="video reject karke improve + rebuild karo")
+    p.add_argument("--improve", metavar="JOB_ID", help="sirf improve + rebuild + approval request")
+    p.add_argument("--no-improve", action="store_true", help="reject ke baad auto rebuild na karo")
     p.add_argument("--pending", action="store_true", help="approval ke intezaar wale videos")
     p.add_argument("--note", help="approve/reject ke saath note")
     p.add_argument("--auth", metavar="CHANNEL", help="YouTube login (usa | india)")
@@ -483,6 +519,8 @@ def main():
         cmd_approve(args)
     elif args.reject:
         cmd_reject(args)
+    elif args.improve:
+        cmd_improve(args)
     elif args.pending:
         cmd_pending(args)
     elif args.auth:

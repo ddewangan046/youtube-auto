@@ -9,7 +9,7 @@ from .utils import ensure_dir, log
 
 STAGES = [
     "trend", "script", "factcheck", "voice", "visuals", "music",
-    "edit", "thumb", "seo", "qc", "approve", "upload",
+    "outro", "edit", "thumb", "seo", "qc", "approve", "upload",
 ]
 
 OUTPUT = Path(__file__).resolve().parent.parent / "output"

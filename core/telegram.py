@@ -1,22 +1,24 @@
-"""Telegram approval — video ready hone par message + Approve/Reject buttons.
+"""Telegram approval — poora video + Approve/Reject buttons.
 
-.env me daalo:
+.env:
   TELEGRAM_BOT_TOKEN=123456:AA...
   TELEGRAM_CHAT_ID=987654321
 
-Bot: @BotFather se naya bot, chat id @userinfobot se.
+Approve -> YouTube upload. Reject -> improve + rebuild -> dobara approval.
 Listener: python run.py --telegram-listen
 """
 import json
 import os
+import threading
 import time
 
 import requests
 
 from . import state
-from .utils import log
+from .utils import load_dotenv, log, run
 
 API = "https://api.telegram.org/bot"
+MAX_VIDEO = 45_000_000
 
 
 def _token():
@@ -43,6 +45,29 @@ def api(method, params=None, files=None, timeout=60):
     return r.json()
 
 
+def _preview(video, work):
+    """Full video ko Telegram ke 45MB limit ke neeche compress karo (poora video)."""
+    out = os.path.join(work, "telegram_preview.mp4")
+    if os.path.exists(out) and os.path.getsize(out) < MAX_VIDEO:
+        return out
+
+    for vf, crf, bit in (("scale=-2:480", "30", "96k"), ("scale=-2:360", "32", "80k")):
+        try:
+            run([
+                "ffmpeg", "-y", "-i", video,
+                "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", crf,
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", bit,
+                "-movflags", "+faststart", out,
+            ])
+        except Exception as e:
+            log(f"telegram preview fail ({vf}): {type(e).__name__}")
+            break
+        if os.path.exists(out) and os.path.getsize(out) < MAX_VIDEO:
+            log(f"telegram preview: {os.path.getsize(out) / 1e6:.1f} MB ({vf})")
+            return out
+    return out if os.path.exists(out) else None
+
+
 def request_approval(cfg, job):
     if not configured():
         return None
@@ -52,32 +77,53 @@ def request_approval(cfg, job):
     qc_st = job["stages"].get("qc", "?")
     title = meta.get("title") or job.get("topic") or jid
     caption = (
-        f"🎬 *Ready for approval*\n\n{title}\n"
-        f"QC: {qc_st} | channel: {cfg['name']}\n\n"
-        f"`python run.py --approve {jid}`"
+        f"Ready for approval - {cfg['name']}\n\n{title}\n"
+        f"QC: {qc_st} | {jid}\n\n"
+        "Approve = YouTube par upload. Reject = improved video dobara banega."
     )
     kb = {
-        "inline_keyboard": [
-            [
-                {"text": "✅ Approve", "callback_data": f"ap:{jid}"},
-                {"text": "❌ Reject", "callback_data": f"rj:{jid}"},
-            ]
-        ]
+        "inline_keyboard": [[
+            {"text": "Approve", "callback_data": f"ap:{jid}"},
+            {"text": "Reject", "callback_data": f"rj:{jid}"},
+        ]]
     }
 
-    thumb = files.get("thumb")
-    if thumb and os.path.exists(thumb):
-        with open(thumb, "rb") as f:
-            api(
-                "sendPhoto",
-                {
-                    "chat_id": _chat(),
-                    "caption": caption[:1000],
-                    "reply_markup": json.dumps(kb),
-                },
-                files={"photo": f},
-            )
-    else:
+    video = files.get("video")
+    work = os.path.dirname(video) if video else str(state.OUTPUT)
+    sent = False
+    if video and os.path.exists(video):
+        preview = _preview(video, work)
+        if preview and os.path.getsize(preview) < MAX_VIDEO:
+            with open(preview, "rb") as f:
+                api(
+                    "sendVideo",
+                    {
+                        "chat_id": _chat(),
+                        "caption": caption[:1000],
+                        "reply_markup": json.dumps(kb),
+                        "supports_streaming": True,
+                    },
+                    files={"video": f},
+                    timeout=300,
+                )
+            sent = True
+            log(f"Telegram: full video bheja ({os.path.getsize(preview) / 1e6:.1f} MB)")
+        elif os.path.getsize(video) < 49_000_000:
+            with open(video, "rb") as f:
+                api(
+                    "sendDocument",
+                    {
+                        "chat_id": _chat(),
+                        "caption": caption[:1000],
+                        "reply_markup": json.dumps(kb),
+                    },
+                    files={"document": f},
+                    timeout=300,
+                )
+            sent = True
+            log("Telegram: video document ke roop me bheja")
+
+    if not sent:
         api(
             "sendMessage",
             {
@@ -86,28 +132,7 @@ def request_approval(cfg, job):
                 "reply_markup": json.dumps(kb),
             },
         )
-
-    video = files.get("video")
-    if video and os.path.exists(video) and os.path.getsize(video) < 45_000_000:
-        with open(video, "rb") as f:
-            try:
-                api(
-                    "sendVideo",
-                    {"chat_id": _chat(), "supports_streaming": True},
-                    files={"video": f},
-                    timeout=180,
-                )
-            except Exception as e:
-                log(f"telegram video send fail: {type(e).__name__}")
-    else:
-        api(
-            "sendMessage",
-            {
-                "chat_id": _chat(),
-                "text": f"Video 45MB se bada hai, Telegram me nahi bheja: {video}",
-            },
-        )
-    log("Telegram approval request bhej diya")
+        log("Telegram: video nahi bhej paye, sirf buttons bheje")
     return jid
 
 
@@ -117,6 +142,8 @@ def _do_approve(jid, note=""):
     job = state.load(jid)
     cfg = config.load(job["channel"])
     files = job.get("files") or {}
+    if not files.get("video"):
+        raise RuntimeError("video file nahi mila")
     work = os.path.dirname(files["video"])
     mp = os.path.join(work, "seo.json")
     if os.path.exists(mp):
@@ -132,8 +159,26 @@ def _do_approve(jid, note=""):
     return vid
 
 
+def _improve_worker(jid, note):
+    from . import improve
+
+    try:
+        improve.rebuild(jid, fast=True, note=note, notify=True)
+        api("sendMessage", {
+            "chat_id": _chat(),
+            "text": f"Improved video ready - {jid}\nDobara approve karo.",
+        })
+    except Exception as e:
+        log(f"improve worker fail: {type(e).__name__}: {e}")
+        api("sendMessage", {
+            "chat_id": _chat(),
+            "text": f"Improve fail: {type(e).__name__}: {e}",
+        })
+
+
 def listen(poll_seconds=5, auto_upload=True):
     """Approval callbacks suno (long polling)."""
+    load_dotenv()
     if not configured():
         raise SystemExit("Pehle .env me TELEGRAM_BOT_TOKEN aur TELEGRAM_CHAT_ID bharo")
 
@@ -156,12 +201,27 @@ def listen(poll_seconds=5, auto_upload=True):
                 action, jid = data.split(":", 1)
                 try:
                     if action == "ap":
-                        vid = _do_approve(jid) if auto_upload else None
-                        msg = f"Approved ✅ {jid}" + (f" -> https://youtu.be/{vid}" if vid else "")
+                        job = state.load(jid)
+                        if job["stages"].get("upload") == "done":
+                            msg = f"Already uploaded: https://youtu.be/{job['files'].get('youtube_id', '')}"
+                        else:
+                            vid = _do_approve(jid) if auto_upload else None
+                            msg = f"Approved - {jid}" + (f" -> https://youtu.be/{vid}" if vid else "")
                     elif action == "rj":
                         job = state.load(jid)
-                        state.set_stage(job, "approve", "rejected", via="telegram")
-                        msg = f"Rejected ❌ {jid}"
+                        if job["stages"].get("approve") in ("rebuilding", "pending"):
+                            msg = f"{jid} pehle se improve ho raha hai"
+                        else:
+                            note = "Telegram reject"
+                            state.set_stage(
+                                job, "approve", "rejected",
+                                via="telegram", note=note,
+                                rejected_at=time.strftime("%Y-%m-%dT%H:%M:%S"),
+                            )
+                            msg = f"Rejected - {jid}. Improve + rebuild shuru..."
+                            threading.Thread(
+                                target=_improve_worker, args=(jid, note), daemon=True
+                            ).start()
                     else:
                         msg = "Unknown action"
                 except Exception as e:

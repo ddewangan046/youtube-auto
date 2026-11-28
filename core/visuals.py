@@ -379,7 +379,7 @@ def _try_wikimedia(query, cache, used, want_video, historic=False):
             for v in _wikimedia(query, "video", cache):
                 if not v["url"] or v["size"] > 60_000_000 or v["width"] < 1280:
                     continue
-                if v["url"] in used:
+                if v["url"] in used or os.path.basename(v["url"]) in used:
                     continue
                 ext = os.path.splitext(v["url"])[1].lower() or ".webm"
                 p = _download(v["url"], _cache(cache, v["url"], ext))
@@ -396,6 +396,7 @@ def _try_wikimedia(query, cache, used, want_video, historic=False):
         cands = [
             im for im in _wikimedia(query, "image", cache)
             if im["url"] and im["width"] >= 1200 and im["url"] not in used
+            and os.path.basename(im["url"]) not in used
             and _modern_ok(im.get("title"), historic)
         ]
         cands.sort(key=lambda im: (im["width"] <= im["height"], -_title_score(im.get("title")), -im["width"]))
@@ -422,6 +423,7 @@ def _try_openverse(query, cache, used, historic=False):
             if (im.get("width") or 0) >= 1200
             and im.get("url")
             and im["url"] not in used
+            and os.path.basename(im["url"]) not in used
             and _modern_ok(im.get("title"), historic)
         ]
         cands.sort(key=lambda im: (im["width"] <= (im.get("height") or 1), -im["width"]))
@@ -476,38 +478,57 @@ def _modern_ok(title, historic):
     return not any(w in t for w in MODERN_BAD)
 
 
-def _fetch(query, alt, cfg, cache, used):
-    """Ek scene ke liye visual dhundo — variants try karo."""
+def _fetch(query, cfg, cache, used):
+    """Ek query ke liye pehla valid visual."""
     historic = _is_historic(query)
-    for q in _variants(query, alt, historic):
-        got = (
-            _try_stock(q, cfg, cache)
-            or _try_wikimedia(q, cache, used, not historic, historic)
-            or _try_openverse(q, cache, used, historic)
-        )
-        if got:
-            return got + (q,)
-    return None
+    got = (
+        _try_stock(query, cfg, cache)
+        or _try_wikimedia(query, cache, used, not historic, historic)
+        or _try_openverse(query, cache, used, historic)
+    )
+    return got
 
 
-def prepare(scenes, cfg, workdir, fast=False):
+def _fetch_many(query, alt, cfg, cache, used, n):
+    """Ek scene ke liye alag-alag visuals (cut density badhane ke liye)."""
+    out = []
+    seen_q, seen_file = set(), set()
+    for q in _variants(query, alt, _is_historic(query)):
+        if q in seen_q:
+            continue
+        seen_q.add(q)
+        got = _fetch(q, cfg, cache, used)
+        if not got:
+            continue
+        src, kind, source = got
+        base = os.path.basename(src)
+        if base in seen_file:
+            continue
+        seen_file.add(base)
+        used.add(base)
+        out.append({"src": src, "kind": kind, "source": source, "query": q})
+        if len(out) >= n:
+            break
+    return out
+
+
+def prepare(scenes, cfg, workdir, fast=False, durations=None):
+    """Returns scene-wise list of visuals: [[{src,kind,source,query}, ...], ...]."""
     cache = ensure_dir(os.path.join(cfg["root"], "assets", "cache"))
     w, h = (1280, 720) if fast else (1920, 1080)
+    per_scene = max(1, int(cfg.get("visuals_per_scene", 2)))
     out, used = [], set()
 
     for i, sc in enumerate(scenes):
         q = (sc.get("visual") or "cinematic documentary").strip()
         alt = (sc.get("visual_alt") or "").strip()
-        got = _fetch(q, alt, cfg, cache, used)
+        got = _fetch_many(q, alt, cfg, cache, used, per_scene)
 
-        if got:
-            src, kind, source, matched = got
-            used.add(os.path.basename(src))
-        else:
+        if not got:
             src = make_bg(q, cfg, os.path.join(workdir, f"bg_{i:02d}.jpg"), seed=i, w=w, h=h)
-            kind, source, matched = "image", "procedural", q
+            got = [{"src": src, "kind": "image", "source": "procedural", "query": q}]
 
-        out.append({"src": src, "kind": kind, "source": source, "query": matched})
-        log(f"visual {i + 1}/{len(scenes)}: [{source}] {kind} <- {matched}")
+        out.append(got)
+        log(f"visual {i + 1}/{len(scenes)}: {len(got)} clips <- {got[0]['query']}")
 
     return out

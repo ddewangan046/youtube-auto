@@ -5,10 +5,12 @@ Fully automated, faceless YouTube system for two channels:
 - **USA** → English, `en-US-AndrewNeural`
 - **India** → Hindi, `hi-IN-MadhurNeural`
 
-Free tools only. Trend → script → voice → visuals → music → cinematic edit →
-thumbnail → QC → **approval** → upload → analytics → data-based learning.
+Free tools only. Trend → script → fact-check → voice → **multiple visuals** →
+music → cinematic edit + **logo watermark** + **like/share/subscribe outro** →
+thumbnail → QC → **Telegram approval** → upload → analytics → data-based learning.
 
 > Upload kabhi automatically nahi hota — pehle approval (CLI ya Telegram) zaroori.
+> Reject hone par video automatically improve karke dobara banaya jata hai.
 
 ---
 
@@ -53,7 +55,10 @@ python run.py --channel usa --topic "The lost colony of Roanoke" --full --fast
 | Job details | `python run.py --show <id>` |
 | QC report | `python run.py --qc <id>` |
 | Ready list | `python run.py --pending` |
-| Approve / Reject | `python run.py --approve <id> [--note "..."]` / `--reject <id>` |
+| Approve | `python run.py --approve <id> [--note "..."]` |
+| Reject → auto improve + rebuild | `python run.py --reject <id> --note "zyada visuals" --fast` |
+| Sirf improve + rebuild | `python run.py --improve <id> --fast` |
+| Reject ke baad rebuild rokna | `--reject <id> --no-improve` |
 | Upload | `python run.py --upload <id>` |
 | Schedule upload | `python run.py --upload <id> --publish-at "2026-12-01T15:00Z"` |
 | Vertical short | `python run.py --short <id> --seconds 45` |
@@ -70,16 +75,27 @@ python run.py --channel usa --topic "The lost colony of Roanoke" --full --fast
 ## Pipeline
 
 ```
-trend → script → factcheck* → voice → visuals → music → edit → thumb
-      → seo → qc → approve → upload → analytics → strategy
+trend → script → factcheck* → voice → visuals(x2) → music → outro → edit+logo
+      → thumb → seo → qc → approve → upload → analytics → strategy
+                     ↑                                  │
+                     └──── reject → improve → rebuild ──┘
 ```
 
 `factcheck` stage runs auto flags (absolute claims, numbers, unknown entities,
 advice/copyright risk) and marks the job **review**; final judgement is human.
 
-**Visual sources (all free):** Wikimedia Commons, Openverse, Pexels key,
-Pixabay key, procedural fallback. Book-page scans reject hote hain, painting
-frames auto-crop, duplicates avoid.
+**Visuals:** har scene ke liye `visuals_per_scene` (default 2) alag-alag clips
+download/choose hote hain, chhote xfade cuts ke saath. Sources (all free):
+Wikimedia Commons, Openverse, Pexels key, Pixabay key, procedural fallback.
+Book-page scans reject, painting frames auto-crop, duplicates avoid aur source/
+license har asset ke liye `CREDITS.json` me likhi jati hai.
+
+**Branding:** `assets/logo.png` ho to watermark ke roop me overlay hota hai,
+warna `channel_tag` se text logo banta hai. End me like/share/subscribe card
++ spoken line (Hindi/English) judi hai; TTS na ho to silent fallback.
+
+Config me `visuals_per_scene`, `logo`, `outro` badal sakte ho (`config/usa.json`,
+`config/india.json`).
 
 **Music:** Kevin MacLeod (incompetech.com, CC BY 4.0) auto-download;
 apne tracks `assets/music/` me rakho. Credit description me auto add.
@@ -96,7 +112,13 @@ silence gaps, subtitles, thumbnail.
 
 - YouTube upload: [docs/SETUP_YOUTUBE.md](docs/SETUP_YOUTUBE.md)
 - Telegram approval (optional): `.env` me `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`,
-  phir `python run.py --telegram-listen`
+  phir `python run.py --telegram-listen`. Har ready job ka **poora video**
+  (480p preview, <45MB) caption ke saath bheja jata hai, usi message par
+  **Approve / Reject** buttons hote hain:
+  - Approve → seedha YouTube upload.
+  - Reject → `core/improve.py` visuals +1 karta hai, logo/outro ON rakhta hai,
+    note me `slow`/`voice` ho to voice thodi slow, phir video dobara banakar
+    naya approval request bhejta hai (sirf data/parameters, code nahi badalta).
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 ---

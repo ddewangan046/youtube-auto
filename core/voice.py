@@ -87,6 +87,19 @@ def synth(scenes, cfg, workdir):
     return asyncio.run(_synth_all(scenes, cfg, workdir))
 
 
+def speak(text, cfg, out, retries=6):
+    """Ek chhote line ke liye TTS — outro/jingle ke kaam aata hai.
+
+    Returns (words_in_100ns, duration_seconds).
+    """
+    words = asyncio.run(_speak(
+        text, cfg["voice"], out,
+        cfg.get("voice_rate", "+0%"), cfg.get("voice_pitch", "+0Hz"),
+        retries=retries,
+    ))
+    return words, ffprobe_duration(out)
+
+
 def captions(words, max_words=7, max_chars=42):
     """Word timings -> subtitle lines."""
     groups, cur = [], []

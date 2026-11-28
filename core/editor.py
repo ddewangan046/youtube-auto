@@ -1,4 +1,4 @@
-"""Editing — cinematic FFmpeg render: grade, bars, grain, xfade, subs, music."""
+"""Editing — cinematic FFmpeg render: grade, bars, grain, xfade, subs, music, logo, outro."""
 import os
 import random
 import shutil
@@ -76,7 +76,8 @@ def _scene_clip(src, kind, dur, out, w, h, crf, preset="veryfast", idx=0):
     run(cmd)
 
 
-def _concat(clips, durs, out, trans=0.6, preset="veryfast", crf="20"):
+def _concat(clips, durs, out, trans=0.6, trans_list=None, preset="veryfast", crf="20"):
+    """Clips ko xfade se jodo. Har transition ki apni duration ho sakti hai."""
     if len(clips) == 1:
         run([
             "ffmpeg", "-y", "-i", clips[0], "-c:v", "libx264",
@@ -84,17 +85,22 @@ def _concat(clips, durs, out, trans=0.6, preset="veryfast", crf="20"):
         ])
         return
 
+    times = list(trans_list or [trans] * (len(clips) - 1))
+    if len(times) != len(clips) - 1:
+        times = ([trans] * len(times))[: len(clips) - 1]
+
     inputs = []
     for c in clips:
         inputs += ["-i", c]
 
     fc, prev, off = [], "0:v", 0.0
     for i in range(1, len(clips)):
-        off += durs[i - 1]
+        t = times[i - 1]
         fc.append(
-            f"[{prev}][{i}:v]xfade=transition=fade:duration={trans}:offset={off:.3f}[v{i}]"
+            f"[{prev}][{i}:v]xfade=transition=fade:duration={t:.3f}:offset={off:.3f}[v{i}]"
         )
         prev = f"v{i}"
+        off += durs[i - 1]
 
     run(
         ["ffmpeg", "-y"] + inputs
@@ -104,11 +110,13 @@ def _concat(clips, durs, out, trans=0.6, preset="veryfast", crf="20"):
     )
 
 
-def _voice_track(audios, work):
+def _voice_track(audios, work, extra=None):
     lst = os.path.join(work, "alist.txt")
     with open(lst, "w", encoding="utf-8") as f:
         for a in audios:
             f.write("file '" + os.path.basename(a["path"]) + "'\n")
+        if extra and extra.get("path") and os.path.exists(extra["path"]):
+            f.write("file '" + os.path.basename(extra["path"]) + "'\n")
     run(
         ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "alist.txt",
          "-c:a", "aac", "-ar", "48000", "-ac", "2", "voice.m4a"],
@@ -175,20 +183,28 @@ def _pick_music(cfg):
     return None
 
 
-def _final(work, video, voice_path, music, total, out, w, h, crf, preset):
+def _final(work, video, voice_path, music, total, out, w, h, crf, preset, logo=None):
     use_subs = os.path.exists(os.path.join(work, "subs.ass")) and has_filter("subtitles")
     fc = []
 
     if use_subs:
-        fc.append("[0:v]subtitles=subs.ass:fontsdir=fonts[v]")
-        vmap = "[v]"
+        fc.append("[0:v]subtitles=subs.ass:fontsdir=fonts[vs]")
+        vmap = "[vs]"
     else:
         vmap = "0:v"
 
+    inputs = ["-i", video, "-i", voice_path]
+    use_logo = bool(logo and os.path.exists(logo))
+    if use_logo:
+        inputs += ["-loop", "1", "-i", logo]
+        fc.append(f"{vmap}[2:v]overlay=0:0:format=auto[v]")
+        vmap = "[v]"
+
     if music:
         fade_out = max(0.0, total - 3.5)
+        midx = 3 if use_logo else 2
         fc.append(
-            f"[2:a]volume=0.16,atrim=0:{total:.3f},asetpts=N/SR/TB,"
+            f"[{midx}:a]volume=0.16,atrim=0:{total:.3f},asetpts=N/SR/TB,"
             f"afade=t=in:st=0:d=2.5,afade=t=out:st={fade_out:.3f}:d=3.5[m]"
         )
         fc.append("[1:a]asplit=2[a1][a2]")
@@ -197,10 +213,9 @@ def _final(work, video, voice_path, music, total, out, w, h, crf, preset):
             "[a1][d]amix=inputs=2:duration=first:normalize=0,"
             "loudnorm=I=-16:TP=-1.5:LRA=11[a]"
         )
-        inputs = ["-i", video, "-i", voice_path, "-stream_loop", "-1", "-i", music]
+        inputs += ["-stream_loop", "-1", "-i", music]
     else:
         fc.append("[1:a]loudnorm=I=-16:TP=-1.5:LRA=11[a]")
-        inputs = ["-i", video, "-i", voice_path]
 
     cmd = ["ffmpeg", "-y"] + inputs + [
         "-filter_complex", ";".join(fc),
@@ -212,24 +227,67 @@ def _final(work, video, voice_path, music, total, out, w, h, crf, preset):
     run(cmd, cwd=work)
 
 
-def render(work, audios, media, words, cfg, fast=False, trans=0.6, scenes=None, music_path=None):
+def _as_list(m):
+    """Purane flat media format ko bhi support karo."""
+    if isinstance(m, (list, tuple)):
+        return [x for x in m if isinstance(x, dict)] or [m]
+    return [m]
+
+
+def render(work, audios, media, words, cfg, fast=False, trans=0.6,
+           scenes=None, music_path=None, logo=None, outro=None):
     w, h, crf = _q(fast)
     durs = [a["duration"] for a in audios]
+    has_outro = bool(outro and outro.get("path") and outro.get("duration"))
 
-    clips = []
-    for i, (a, m) in enumerate(zip(audios, media)):
-        d = durs[i] + (trans if i < len(audios) - 1 else 0)
-        out = os.path.join(work, f"clip_{i:02d}.mp4")
-        _scene_clip(m["src"], m["kind"], d, out, w, h, crf, idx=i)
-        clips.append(out)
-        log(f"clip {i + 1}/{len(audios)} ready")
+    clips, cdurs, trans_list = [], [], []
+    for i, a in enumerate(audios):
+        visuals = _as_list(media[i] if i < len(media) else {})
+        if not visuals:
+            visuals = [{"src": "", "kind": "image", "source": "missing"}]
+        n = len(visuals)
+        scene_len = durs[i] + (trans if i < len(audios) - 1 or has_outro else 0.0)
+        subtrans = min(0.35, scene_len / (4.0 * max(1, n))) if n > 1 else 0.0
+        sublen = (scene_len + (n - 1) * subtrans) / n
+
+        for j, v in enumerate(visuals):
+            name = f"clip_{i:02d}_{j:02d}.mp4" if n > 1 else f"clip_{i:02d}.mp4"
+            out = os.path.join(work, name)
+            src = v.get("src")
+            if not src or not os.path.exists(src):
+                from . import visuals as visuals_mod
+
+                src = visuals_mod.make_bg(
+                    (scenes[i].get("visual") if scenes and i < len(scenes) else "cinematic") or "cinematic",
+                    cfg, os.path.join(work, f"bg_{i:02d}_{j:02d}.jpg"),
+                    seed=i * 10 + j, w=w, h=h,
+                )
+            _scene_clip(src, v.get("kind", "image"), sublen, out, w, h, crf, idx=i + j)
+            clips.append(out)
+            cdurs.append(sublen)
+            if j < n - 1:
+                trans_list.append(subtrans)
+        if i < len(audios) - 1 or has_outro:
+            trans_list.append(trans)
+
+    if has_outro:
+        oclip = os.path.join(work, "clip_outro.mp4")
+        _scene_clip(outro["image"], "image", outro["duration"], oclip, w, h, crf,
+                    idx=len(audios) + 1)
+        clips.append(oclip)
+        cdurs.append(outro["duration"])
 
     vis = os.path.join(work, "visuals.mp4")
-    _concat(clips, durs, vis, trans, crf=crf)
+    _concat(clips, cdurs, vis, trans=trans, trans_list=trans_list, crf=crf)
 
-    vpath = _voice_track(audios, work)
+    vpath = _voice_track(audios, work, extra=outro if has_outro else None)
     _prepare_fonts(work, cfg)
-    caps = voice.captions(words)
+
+    all_words = list(words or [])
+    if has_outro and outro.get("words"):
+        base = sum(durs)
+        all_words += [(base + st, du, tx) for st, du, tx in outro["words"]]
+    caps = voice.captions(all_words)
 
     labels, cursor = [], 0.0
     for i, a in enumerate(audios):
@@ -252,7 +310,7 @@ def render(work, audios, media, words, cfg, fast=False, trans=0.6, scenes=None, 
     music = music_path or _pick_music(cfg)
     if music:
         log(f"music: {os.path.basename(music)}")
-    total = sum(durs)
+    total = sum(durs) + (outro["duration"] if has_outro else 0.0)
     out = os.path.join(work, "final.mp4")
-    _final(work, vis, vpath, music, total, out, w, h, crf, "veryfast")
+    _final(work, vis, vpath, music, total, out, w, h, crf, "veryfast", logo=logo)
     return out
