@@ -542,11 +542,17 @@ def _fetch_many(query, alt, cfg, cache, used, n, extras=None):
     """Ek scene ke liye alag-alag visuals (cut density badhane ke liye)."""
     out = []
     seen_q, seen_file = set(), set()
-    queries = _variants(query, alt, _is_historic(query))
-    for q in (extras or []):
-        if q not in queries:
-            queries.append(q)
-    for q in queries[:n + 3]:
+    base = _variants(query, alt, _is_historic(query))
+    extra = [q for q in (extras or []) if q not in base]
+    # Interleave: base query, narration cue, base variant, narration cue...
+    # warna narration-matched queries lambi variant list ke andar dab jati hain.
+    queries = []
+    for i in range(max(len(base), len(extra))):
+        if i < len(base) and base[i] not in queries:
+            queries.append(base[i])
+        if i < len(extra) and extra[i] not in queries:
+            queries.append(extra[i])
+    for q in queries[:n + 6]:
         if q in seen_q:
             continue
         seen_q.add(q)

@@ -9,7 +9,7 @@ trends.py  ──>  script.py  ──>  voice.py  ──>  visuals.py
    └─ Google Trends RSS + Google News RSS + viral score + block filters
                           │
                           v
-              music.py ─> outro.py ─> editor.py(+logo.py) ─> thumbnail.py ─> seo.py ─> qc.py
+              music.py ─> sfx.py ─> outro.py ─> editor.py(+logo.py) ─> thumbnail.py ─> seo.py ─> qc.py
                           │
                           v
               Telegram (poora video + Approve/Reject) ─> upload.py ─> YouTube
@@ -26,10 +26,11 @@ Har job `output/<job-id>/` me ek folder hai:
 
 | File | Kya |
 |---|---|
-| `job.json` | state machine: trend → script → factcheck → voice → visuals → music → outro → edit → thumb → seo → qc → approve → upload |
+| `job.json` | state machine: trend → script → factcheck → voice → visuals(x4) → music → sfx → outro → edit → thumb → seo → qc → approve → upload |
 | `script.json` | LLM ka full script (title, hook, description, tags, scenes) |
 | `voice_XX_<hash>.mp3/.json` | per-scene voice + word timings (cache = resume) |
-| `clip_XX_YY.mp4` | scene X ka YY-th visual (multi-visual) |
+| `clip_XX_YY.mp4` | scene X ka YY-th visual (narration-matched, slow zoom/pan) |
+| `sfx.m4a` | procedural ambient + scene-cut whooshes |
 | `outro.png`, `outro_<hash>.mp3` | like/share/subscribe card + spoken line |
 | `logo.png` | watermark (custom PNG ya text logo) |
 | `telegram_preview.mp4` | full video ka <45MB preview approval ke liye |

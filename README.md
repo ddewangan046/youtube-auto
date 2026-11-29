@@ -5,9 +5,10 @@ Fully automated, faceless YouTube system for two channels:
 - **USA** → English, `en-US-AndrewNeural`
 - **India** → Hindi, `hi-IN-MadhurNeural`
 
-Free tools only. Trend → script → fact-check → voice → **multiple visuals** →
-music → cinematic edit + **logo watermark** + **like/share/subscribe outro** →
-thumbnail → QC → **Telegram approval** → upload → analytics → data-based learning.
+Free tools only. Trend → script → fact-check → voice → **narration-matched
+multi-shot visuals** → music + **SFX** → cinematic edit + **logo watermark** +
+**like/share/subscribe outro** → thumbnail → QC → **Telegram approval** →
+upload → analytics → data-based learning.
 
 > Upload kabhi automatically nahi hota — pehle approval (CLI ya Telegram) zaroori.
 > Reject hone par video automatically improve karke dobara banaya jata hai.
@@ -75,8 +76,8 @@ python run.py --channel usa --topic "The lost colony of Roanoke" --full --fast
 ## Pipeline
 
 ```
-trend → script → factcheck* → voice → visuals(x2) → music → outro → edit+logo
-      → thumb → seo → qc → approve → upload → analytics → strategy
+trend → script → factcheck* → voice → visuals(x4, narration-matched) → music+sfx
+      → outro → edit+logo → thumb → seo → qc → approve → upload → analytics → strategy
                      ↑                                  │
                      └──── reject → improve → rebuild ──┘
 ```
@@ -84,18 +85,30 @@ trend → script → factcheck* → voice → visuals(x2) → music → outro �
 `factcheck` stage runs auto flags (absolute claims, numbers, unknown entities,
 advice/copyright risk) and marks the job **review**; final judgement is human.
 
-**Visuals:** har scene ke liye `visuals_per_scene` (default 2) alag-alag clips
-download/choose hote hain, chhote xfade cuts ke saath. Sources (all free):
-Wikimedia Commons, Openverse, Pexels key, Pixabay key, procedural fallback.
-Book-page scans reject, painting frames auto-crop, duplicates avoid aur source/
-license har asset ke liye `CREDITS.json` me likhi jati hai.
+**Visuals:** har scene ke liye `visuals_per_scene` (default 4) alag-alag clips
+download/choose hote hain, chhote xfade cuts ke saath (~3–4 sec me naya shot).
+Scene ki `visual` query ke saath narration ke important shabdon (armada,
+hurricane, swamp, excavation, …) se bhi queries banayi jati hain, taaki visual
+usi moment se match kare. Static images par slow zoom-in / zoom-out / pan camera
+motion hota hai. Sources (all free): Wikimedia Commons, Openverse, Pexels key,
+Pixabay key, procedural fallback. Book-page scans reject, painting frames
+auto-crop, duplicates avoid aur source/license har asset ke liye
+`CREDITS.json` me likhi jati hai.
+
+**Retention:** har scene ki shuruat me chapter label (`01 · ROANOKE 1590`) aur
+12 sec se lambe scenes me beech me chhota curiosity hook overlay aata hai.
+
+**SFX:** free procedural sound design — low ambient bed (wind/room tone) aur
+har scene cut par chhota filtered whoosh. Koi paid ya downloaded SFX nahi.
+`config/*/json` me `sfx: false` karke band kiya ja sakta hai.
 
 **Branding:** `assets/logo.png` ho to watermark ke roop me overlay hota hai,
 warna `channel_tag` se text logo banta hai. End me like/share/subscribe card
 + spoken line (Hindi/English) judi hai; TTS na ho to silent fallback.
 
-Config me `visuals_per_scene`, `logo`, `outro` badal sakte ho (`config/usa.json`,
-`config/india.json`).
+Config me `visuals_per_scene`, `logo`, `outro`, `sfx` badal sakte ho
+(`config/usa.json`, `config/india.json`). `--fast` = 720p (test), binā `--fast`
+= 1080p (final production).
 
 **Music:** Kevin MacLeod (incompetech.com, CC BY 4.0) auto-download;
 apne tracks `assets/music/` me rakho. Credit description me auto add.
