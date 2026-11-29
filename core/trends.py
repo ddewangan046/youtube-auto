@@ -28,6 +28,9 @@ CURIOSITY = [
 RISK = [
     "war", "attack", "shooting", "killed", "kills", "suicide", "rape", "terror",
     "communal", "riot", "murder", "explosion", "blast", "dead", "bodies",
+    # Hindi / India
+    "रेप", "हत्या", "गोली", "मारे", "मृत्यु", "बम", "आतंक", "दंगा",
+    "साम्प्रदायिक", "आत्महत्या", "बलात्कार",
 ]
 
 # Documentary channel ke liye bekaar topics
@@ -45,6 +48,15 @@ BLOCK = [
     r"\bplaystation\b", r"\bnintendo\b", r"\bgaming\b", r"\bfortnite\b",
     r"\bminecraft\b", r"\bshopping\b", r"\bsale\b", r"\bprincess\b",
     r"\broyal family\b", r"\bparade\b", r"\bcancer\b", r"\bcelebrity\b",
+    # USA: sports/legal news jo documentary niche me nahi
+    r"\bgrand prix\b", r"\bgp\b", r"qualifying", r"formula 1", r"\bf1\b",
+    r"\bnascar\b", r"\btrial\b", r"\bverdict\b", r"sentencing", r"\bcourt\b",
+    r"\blawsuit\b", r"\bplea\b", r"\barraigned?\b", r"\bhearing\b",
+    # India: politics/crime news (Hindi)
+    r"लोकसभा", r"राज्यसभा", r"सांसद", r"गठबंधन", r"परिसीमन", r"विपक्ष",
+    r"मंत्री", r"सरकार", r"चुनाव", r"भाजपा", r"बीजेपी", r"कांग्रेस",
+    r"शिवसेना", r"व्हीप", r"ईवीएम", r"मतदान", r"राजनीति", r"नेता",
+    r"गिरफ्तार", r"एफआईआर", r"जेल", r"अदालत", r"कोर्ट", r"आरोपी",
 ]
 BLOCK_RE = re.compile("|".join(BLOCK), re.I)
 
@@ -62,9 +74,10 @@ def blocked(title):
     return bool(BLOCK_RE.search(title or ""))
 
 
-def _get(url):
+def _get(url, params=None):
     return requests.get(
         url,
+        params=params,
         headers={"User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7)"},
         timeout=30,
     )
@@ -117,6 +130,37 @@ def fetch_google_news(geo="US", limit=25):
     r = _get(url)
     r.raise_for_status()
     return _parse_items(r.content, "news", limit)
+
+
+NICHE_QUERIES = {
+    "IN": [
+        "प्राचीन सभ्यता खोज रहस्य", "इतिहास रहस्य सच", "विज्ञान अंतरिक्ष खोज",
+    ],
+    "US": [
+        "ancient mystery discovery history", "lost vanished archaeology",
+        "science space discovery mystery",
+    ],
+}
+
+
+def fetch_niche_news(geo="US", limit=25):
+    """Har region ke liye apni bhasha me documentary-style topic feeds."""
+    key = "IN" if geo.upper() == "IN" else "US"
+    hl, gl, ceid = (
+        ("hi", "IN", "IN:hi") if key == "IN" else ("en-US", "US", "US:en")
+    )
+    out = []
+    for q in NICHE_QUERIES[key]:
+        try:
+            r = _get(
+                "https://news.google.com/rss/search",
+                params={"q": q, "hl": hl, "gl": gl, "ceid": ceid},
+            )
+            r.raise_for_status()
+            out += _parse_items(r.content, "niche", limit)
+        except Exception as e:
+            log(f"niche '{q}' fail: {type(e).__name__}")
+    return out
 
 
 def traffic_num(s):
@@ -231,7 +275,9 @@ def _norm(t):
 
 def _with_strategy(cfg):
     """data/strategy.json se seekhe gaye keywords config me merge karo."""
-    p = state.OUTPUT.parent / "data" / "strategy.json"
+    ch = cfg.get("channel") or ""
+    specific = state.OUTPUT.parent / "data" / f"strategy_{ch}.json" if ch else None
+    p = specific if (specific and specific.exists()) else state.OUTPUT.parent / "data" / "strategy.json"
     if not p.exists():
         return cfg
     try:
@@ -254,7 +300,11 @@ def pick(cfg, n=5):
     cfg = _with_strategy(cfg)
     geo = cfg.get("geo", "US")
     items = []
-    for name, fn in (("trends", fetch_google_trends), ("news", fetch_google_news)):
+    for name, fn in (
+        ("trends", fetch_google_trends),
+        ("news", fetch_google_news),
+        ("niche", fetch_niche_news),
+    ):
         try:
             got = fn(geo, limit=30)
             log(f"{name} {geo}: {len(got)} items mile")
