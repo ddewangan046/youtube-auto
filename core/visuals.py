@@ -30,6 +30,9 @@ PEXELS_URL = "https://api.pexels.com/videos/search"
 PIXABAY_URL = "https://pixabay.com/api/videos/"
 WIKI_API = "https://commons.wikimedia.org/w/api.php"
 OPENVERSE_URL = "https://api.openverse.org/v1/images/"
+MET_SEARCH = "https://collectionapi.metmuseum.org/public/collection/v1.1/search"
+MET_OBJECT = "https://collectionapi.metmuseum.org/public/collection/v1/objects/{}"
+WIKIPEDIA_API = "https://en.wikipedia.org/w/api.php"
 
 SESSION = requests.Session()
 SESSION.headers.update(UA)
@@ -446,6 +449,85 @@ def _try_openverse(query, cache, used, historic=False):
     return None
 
 
+def _met_images(query, cache):
+    """Met Museum Open Access — CC0, no key. Historical art/objects."""
+    data = _json_cached(
+        MET_SEARCH, {"q": query, "hasImages": "true", "limit": 12}, cache
+    )
+    out = []
+    for oid in (data.get("objectIDs") or [])[:8]:
+        try:
+            obj = _json_cached(MET_OBJECT.format(oid), {}, cache)
+            if not obj.get("isPublicDomain"):
+                continue
+            url = obj.get("primaryImageSmall") or obj.get("primaryImage")
+            if not url:
+                continue
+            out.append({
+                "url": url, "title": obj.get("title"),
+                "creator": obj.get("artistDisplayName"),
+                "page": obj.get("objectURL"), "license": "CC0 (Met Open Access)",
+            })
+        except Exception:
+            continue
+    return out
+
+
+def _wiki_images(query, cache):
+    """Wikipedia page images — no key, CC BY-SA / public domain."""
+    s = _json_cached(
+        WIKIPEDIA_API,
+        {"action": "query", "format": "json", "list": "search",
+         "srsearch": query, "srlimit": 6},
+        cache,
+    )
+    titles = [r["title"] for r in (s.get("query") or {}).get("search", [])]
+    if not titles:
+        return []
+    p = _json_cached(
+        WIKIPEDIA_API,
+        {"action": "query", "format": "json", "titles": "|".join(titles),
+         "prop": "pageimages", "pithumbsize": 1600},
+        cache,
+    )
+    out = []
+    for page in (p.get("query") or {}).get("pages", {}).values():
+        thumb = (page.get("thumbnail") or {}).get("source")
+        if not thumb:
+            continue
+        title = page.get("title") or ""
+        out.append({
+            "url": thumb, "title": title, "creator": "",
+            "page": "https://en.wikipedia.org/wiki/" + title.replace(" ", "_"),
+            "license": "Wikipedia — dekh licence file page par",
+        })
+    return out
+
+
+def _try_online(query, cache, used, historic=False, name="met"):
+    """Free online source — no key, CC0/CC. Download + license registry."""
+    finder = {"met": _met_images, "wiki": _wiki_images}[name]
+    try:
+        for im in finder(query, cache):
+            url = im.get("url")
+            if not url or url in used or os.path.basename(url) in used:
+                continue
+            if not _modern_ok(im.get("title"), historic):
+                continue
+            p = _download(url, _cache(cache, url, ".jpg"))
+            p = _autocrop(p)
+            if _img_ok(p):
+                _credit(cache, p, {
+                    "source": name, "title": im.get("title"),
+                    "creator": im.get("creator"), "page": im.get("page"),
+                    "license": im.get("license"),
+                })
+                return p, "image", name
+    except Exception as e:
+        log(f"{name} fail '{query}': {type(e).__name__}")
+    return None
+
+
 def _variants(query, alt, historic=False):
     """Search queries — full, alt, aur chhote variants (Commons literal match)."""
     q = (query or "").strip()
@@ -485,10 +567,27 @@ def _fetch(query, cfg, cache, used):
     historic = _is_historic(query)
     got = (
         _try_stock(query, cfg, cache)
+        or _try_online(query, cache, used, historic, name="met")
         or _try_wikimedia(query, cache, used, not historic, historic)
         or _try_openverse(query, cache, used, historic)
+        or _try_online(query, cache, used, historic, name="wiki")
     )
     return got
+
+
+HI_EN = {
+    "समुद्र": "ocean", "समंदर": "ocean", "सागर": "ocean", "अरब सागर": "arabian sea",
+    "लहर": "wave", "तूफान": "storm", "आंधी": "storm", "दलदल": "swamp",
+    "खुदाई": "excavation", "पुरातत्व": "archaeology", "पुरातत्वविद": "archaeologist",
+    "मंदिर": "temple", "मूर्ति": "statue", "जहाज": "ship", "जहाज़": "ship",
+    "नाव": "boat", "पत्थर": "stone", "सिक्का": "coin", "सिक्के": "coins",
+    "ग्रंथ": "manuscript", "पांडुलिपि": "manuscript", "डूबी": "submerged",
+    "गोताखोर": "diver", "वैज्ञानिक": "scientist", "नगरी": "city", "शहर": "city",
+    "किला": "fort", "दीवार": "wall", "दीवारें": "walls", "खंडहर": "ruins",
+    "अवशेष": "remains", "बंदरगाह": "harbour", "कृष्ण": "krishna",
+    "द्वारका": "dwarka", "महाभारत": "mahabharata", "जंगल": "forest",
+    "आग": "fire", "बारिश": "rain", "सूर्य": "sun", "चाँद": "moon",
+}
 
 
 STOP_WORDS = {
@@ -512,7 +611,21 @@ VISUAL_HINTS = (
 def _narration_queries(scene, base, n):
     """Narration के महत्वपूर्ण शब्दों से visual queries — scene के moment से match."""
     text = scene.get("narration") or ""
-    words = re.findall(r"[A-Za-z][A-Za-z'-]{3,}|[\u0900-\u097F]{3,}", text.lower())
+    # Devanagari शब्द English archive search में काम नहीं करते — Hindi cue का
+    # English equivalents से mappings करो, बाकी Latin शब्द जैसे हैं वैसे रखो.
+    raw = re.findall(r"[A-Za-z][A-Za-z'-]{3,}|[\u0900-\u097F]{3,}", text.lower())
+    words = []
+    for w in raw:
+        if w.isascii():
+            words.append(w)
+            continue
+        hit = next(
+            (en for hi, en in HI_EN.items() if w.startswith(hi) or hi.startswith(w)),
+            None,
+        )
+        if hit:
+            words.append(hit)
+            words.extend(hit.split())
     freq = Counter(
         w for w in words
         if w not in STOP_WORDS and len(w) > 3

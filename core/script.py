@@ -33,7 +33,8 @@ Rules:
   Never summarise when you can dramatise.
 - Narration must be in {_lang_name(cfg)}.
 - No false claims. No medical, legal or financial advice.
-- End with a natural call to action (like + subscribe + comment question).
+- End with a natural call to action INSIDE the final narration sentence only
+  (like + subscribe + comment question). It must never become its own scene.
 
 VISUAL QUERIES (very important):
 - "visual" = an English archive/stock search query, 3-6 words, describing ONE concrete shot.
@@ -44,6 +45,9 @@ VISUAL QUERIES (very important):
 - Never use abstract words like "mystery", "truth", "power", "cinematic".
 - "visual_alt" = a broader 2-4 word fallback (e.g. "old map closeup", "stormy sea").
 - "text" = optional 2-4 word on-screen caption, or empty string.
+- NEVER use "subscribe button", "logo", "graphic", "animation", "on screen",
+  "icon", "UI" or social-media words as a visual query. Every visual must show
+  the STORY (a place, person, object, document or landscape).
 
 Return ONLY valid JSON in this exact shape:
 {{
@@ -78,20 +82,44 @@ def generate(cfg, topic):
     return _fallback(cfg, topic)
 
 
+CTA_VISUAL_BAD = (
+    "subscribe", "like button", "share button", "logo", "graphic", "animation",
+    "on screen", "button", "icon", "ui ", "social media", "notification",
+    "bell", "thumbs up", "screen recording",
+)
+
+
+def _clean_visual(raw, fallback):
+    """Visual query ko English, concrete aur story-related rakho."""
+    q = (raw or "").strip()
+    low = q.lower()
+    if any(b in low for b in CTA_VISUAL_BAD):
+        return fallback
+    # Hindi/Devanagari shabdon ko English archive search se bahar rakho.
+    q = " ".join(w for w in q.split() if w.isascii())
+    if len(q.split()) < 2:
+        return fallback
+    return q
+
+
 def _normalize(data, cfg, topic):
     scenes = []
+    last_good = "historic landscape painting"
     for s in data.get("scenes") or []:
         narration = (s.get("narration") or "").strip()
         if not narration:
             continue
+        visual = _clean_visual(s.get("visual"), last_good)
+        alt = _clean_visual(s.get("visual_alt"), "")
         scenes.append(
             {
                 "narration": narration,
-                "visual": (s.get("visual") or "cinematic documentary b-roll").strip(),
-                "visual_alt": (s.get("visual_alt") or "").strip(),
+                "visual": visual,
+                "visual_alt": alt,
                 "text": (s.get("text") or "").strip(),
             }
         )
+        last_good = visual
     if not scenes:
         raise ValueError("LLM ne koi scene nahi diya")
 

@@ -125,12 +125,13 @@ def _voice_track(audios, work, extra=None):
     return os.path.join(work, "voice.m4a")
 
 
-def _ass(captions, out, w, h, hindi=False, labels=None):
+def _ass(captions, out, w, h, hindi=False, labels=None, hook=None):
     fs = int(h * 0.052)
     bar = max(40, h // 12)
     margin = bar + int(h * 0.045)
     family = "Noto Sans Devanagari" if hindi else "Droid Sans"
     lab_fs = int(h * 0.034)
+    hook_fs = int(h * 0.058)
 
     def ts(t):
         hh = int(t // 3600)
@@ -150,6 +151,7 @@ def _ass(captions, out, w, h, hindi=False, labels=None):
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
         f"Style: Cap,{family},{fs},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,60,60,{margin},1",
         f"Style: Lab,{family},{lab_fs},&H00E8C36A,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,1,0,1,3,1,7,{bar + int(h * 0.05)},60,{bar + int(h * 0.05)},1",
+        f"Style: Hook,{family},{hook_fs},&H00FFD166,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,5,3,8,60,60,{int(h * 0.10)},1",
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -166,6 +168,23 @@ def _ass(captions, out, w, h, hindi=False, labels=None):
     for start, end, text in labels or []:
         t = text.replace("{", "(").replace("}", ")").replace("\n", "\\N").upper()
         lines.append(f"Dialogue: 0,{ts(start)},{ts(end)},Lab,,0,0,0,,{t}")
+
+    if hook:
+        words = (hook or "").split()
+        rows, cur = [], ""
+        for word in words:
+            test = (cur + " " + word).strip()
+            if len(test) > 30 and cur:
+                rows.append(cur)
+                cur = word
+            else:
+                cur = test
+        if cur:
+            rows.append(cur)
+        ht = "\\N".join(
+            r.replace("{", "(").replace("}", ")") for r in rows[:2]
+        )
+        lines.append(f"Dialogue: 0,{ts(0.2)},{ts(5.0)},Hook,,0,0,0,,{ht}")
 
     with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
@@ -254,7 +273,8 @@ def _as_list(m):
 
 
 def render(work, audios, media, words, cfg, fast=False, trans=0.6,
-           scenes=None, music_path=None, logo=None, outro=None, sfx=None):
+           scenes=None, music_path=None, logo=None, outro=None, sfx=None,
+           title=None):
     w, h, crf = _q(fast)
     durs = [a["duration"] for a in audios]
     has_outro = bool(outro and outro.get("path") and outro.get("duration"))
@@ -339,6 +359,7 @@ def render(work, audios, media, words, cfg, fast=False, trans=0.6,
         h,
         hindi=cfg["language"].startswith("hi"),
         labels=labels,
+        hook=title,
     )
 
     music = music_path or _pick_music(cfg)

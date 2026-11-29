@@ -123,6 +123,7 @@ def build_video(cfg, sc, job, fast=False, max_scenes=None):
     video = editor.render(
         work, audios, media, words, cfg, fast=fast, scenes=scenes,
         music_path=mpath, logo=logo_path, outro=outro_info, sfx=sfx_path,
+        title=sc["title"],
     )
     state.set_stage(job, "edit", "done", video=video)
 
