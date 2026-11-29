@@ -34,7 +34,7 @@ def rebuild(jid, fast=True, note="", notify=True):
 
     old = ((job.get("stage_data") or {}).get("improve") or {})
     cycle = int(old.get("cycle", 0)) + 1
-    before = int(old.get("visuals_per_scene") or cfg.get("visuals_per_scene", 2))
+    before = int(old.get("visuals_per_scene") or cfg.get("visuals_per_scene", 4))
     cfg["visuals_per_scene"] = min(4, before + 1)
     cfg["logo"] = True
     cfg["outro"] = True
