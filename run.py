@@ -52,7 +52,7 @@ def print_script(sc):
 def build_video(cfg, sc, job, fast=False, max_scenes=None):
     from core import editor, thumbnail, visuals, voice, qc, seo
     from core import logo as logomod, outro as outro_mod
-    from core import music as musicmod
+    from core import music as musicmod, sfx as sfxmod
 
     scenes = sc["scenes"][:max_scenes] if max_scenes else sc["scenes"]
     work = os.path.join(str(state.OUTPUT), job["id"])
@@ -113,10 +113,16 @@ def build_video(cfg, sc, job, fast=False, max_scenes=None):
         lw, lh = (1280, 720) if fast else (1920, 1080)
         logo_path = logomod.make(cfg, os.path.join(work, "logo.png"), lw, lh)
 
+    total_all = total + (outro_info["duration"] if outro_info else 0.0)
+    sfx_path = sfxmod.build(
+        cfg, work, scenes, [a["duration"] for a in audios], total_all
+    )
+    state.set_stage(job, "sfx", "done" if sfx_path else "skipped")
+
     state.set_stage(job, "edit", "running")
     video = editor.render(
         work, audios, media, words, cfg, fast=fast, scenes=scenes,
-        music_path=mpath, logo=logo_path, outro=outro_info,
+        music_path=mpath, logo=logo_path, outro=outro_info, sfx=sfx_path,
     )
     state.set_stage(job, "edit", "done", video=video)
 

@@ -11,7 +11,9 @@ import hashlib
 import json
 import os
 import random
+import re
 import time
+from collections import Counter
 
 import requests
 from PIL import Image, ImageDraw, ImageFilter
@@ -489,11 +491,62 @@ def _fetch(query, cfg, cache, used):
     return got
 
 
-def _fetch_many(query, alt, cfg, cache, used, n):
+STOP_WORDS = {
+    "the", "and", "for", "with", "that", "this", "from", "into", "then",
+    "were", "was", "have", "has", "had", "their", "his", "her", "they",
+    "been", "more", "but", "not", "all", "one", "two", "over", "under",
+    "after", "before", "when", "what", "where", "who", "how", "said",
+    "according", "likely", "could", "would", "should", "very", "about",
+    "के", "की", "कि", "और", "में", "से", "पर", "था", "थी", "थे", "है", "हैं",
+    "एक", "दो", "तो", "भी", "जो", "क्या", "कहाँ", "जब", "तब", "उस", "इस",
+}
+VISUAL_HINTS = (
+    "armada", "hurricane", "storm", "swamp", "swamp", "dig", "excavat",
+    "archaeolog", "shipwreck", "ocean", "sea", "wave", "coast", "forest",
+    "fire", "baby", "birth", "map", "letter", "skeleton", "gold", "temple",
+    "coin", "fort", "palisade", "settler", "sail", "stormy", "underwater",
+    "जहाज़", "समंदर", "तूफान", "दलदल", "खुदाई", "पुरातत्व", "खंडहर", "मंदिर",
+)
+
+
+def _narration_queries(scene, base, n):
+    """Narration के महत्वपूर्ण शब्दों से visual queries — scene के moment से match."""
+    text = scene.get("narration") or ""
+    words = re.findall(r"[A-Za-z][A-Za-z'-]{3,}|[\u0900-\u097F]{3,}", text.lower())
+    freq = Counter(
+        w for w in words
+        if w not in STOP_WORDS and len(w) > 3
+    )
+    ranked = [w for w, _ in freq.most_common(30)]
+    cues = [
+        w for w in ranked
+        if any(h in w for h in VISUAL_HINTS)
+    ]
+    picked = []
+    for w in cues + ranked:
+        if w not in picked:
+            picked.append(w)
+        if len(picked) >= n:
+            break
+
+    seed = " ".join((base or "cinematic documentary").split()[:2])
+    out = []
+    for w in picked:
+        q = f"{seed} {w}"
+        if q not in out:
+            out.append(q)
+    return out
+
+
+def _fetch_many(query, alt, cfg, cache, used, n, extras=None):
     """Ek scene ke liye alag-alag visuals (cut density badhane ke liye)."""
     out = []
     seen_q, seen_file = set(), set()
-    for q in _variants(query, alt, _is_historic(query)):
+    queries = _variants(query, alt, _is_historic(query))
+    for q in (extras or []):
+        if q not in queries:
+            queries.append(q)
+    for q in queries[:n + 3]:
         if q in seen_q:
             continue
         seen_q.add(q)
@@ -522,7 +575,8 @@ def prepare(scenes, cfg, workdir, fast=False, durations=None):
     for i, sc in enumerate(scenes):
         q = (sc.get("visual") or "cinematic documentary").strip()
         alt = (sc.get("visual_alt") or "").strip()
-        got = _fetch_many(q, alt, cfg, cache, used, per_scene)
+        extras = _narration_queries(sc, q, per_scene)
+        got = _fetch_many(q, alt, cfg, cache, used, per_scene, extras=extras)
 
         if not got:
             src = make_bg(q, cfg, os.path.join(workdir, f"bg_{i:02d}.jpg"), seed=i, w=w, h=h)

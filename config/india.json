@@ -58,8 +58,9 @@
   ],
   "thumbnail_accent": "#ff9933",
   "channel_tag": "@YourIndiaChannel",
-  "visuals_per_scene": 2,
+  "visuals_per_scene": 4,
   "logo": true,
   "outro": true,
+  "sfx": true,
   "publish_hour_utc": 12
 }

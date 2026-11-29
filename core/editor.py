@@ -183,7 +183,8 @@ def _pick_music(cfg):
     return None
 
 
-def _final(work, video, voice_path, music, total, out, w, h, crf, preset, logo=None):
+def _final(work, video, voice_path, music, total, out, w, h, crf, preset,
+           logo=None, sfx=None):
     use_subs = os.path.exists(os.path.join(work, "subs.ass")) and has_filter("subtitles")
     fc = []
 
@@ -200,22 +201,40 @@ def _final(work, video, voice_path, music, total, out, w, h, crf, preset, logo=N
         fc.append(f"{vmap}[2:v]overlay=0:0:format=auto[v]")
         vmap = "[v]"
 
+    sfx_idx = None
+    if sfx and os.path.exists(sfx):
+        sfx_idx = 3 if use_logo else 2
+        inputs += ["-i", sfx]
+        fc.append(f"[{sfx_idx}:a]volume=0.55[s]")
+
     if music:
         fade_out = max(0.0, total - 3.5)
-        midx = 3 if use_logo else 2
+        midx = 4 if (use_logo and sfx_idx is not None) else (3 if (use_logo or sfx_idx is not None) else 2)
         fc.append(
             f"[{midx}:a]volume=0.16,atrim=0:{total:.3f},asetpts=N/SR/TB,"
             f"afade=t=in:st=0:d=2.5,afade=t=out:st={fade_out:.3f}:d=3.5[m]"
         )
         fc.append("[1:a]asplit=2[a1][a2]")
         fc.append("[m][a2]sidechaincompress=threshold=0.04:ratio=8:attack=5:release=350[d]")
-        fc.append(
-            "[a1][d]amix=inputs=2:duration=first:normalize=0,"
-            "loudnorm=I=-16:TP=-1.5:LRA=11[a]"
-        )
+        if sfx_idx is not None:
+            fc.append(
+                "[a1][d][s]amix=inputs=3:duration=first:normalize=0,"
+                "loudnorm=I=-16:TP=-1.5:LRA=11[a]"
+            )
+        else:
+            fc.append(
+                "[a1][d]amix=inputs=2:duration=first:normalize=0,"
+                "loudnorm=I=-16:TP=-1.5:LRA=11[a]"
+            )
         inputs += ["-stream_loop", "-1", "-i", music]
     else:
-        fc.append("[1:a]loudnorm=I=-16:TP=-1.5:LRA=11[a]")
+        if sfx_idx is not None:
+            fc.append(
+                "[1:a][s]amix=inputs=2:duration=first:normalize=0,"
+                "loudnorm=I=-16:TP=-1.5:LRA=11[a]"
+            )
+        else:
+            fc.append("[1:a]loudnorm=I=-16:TP=-1.5:LRA=11[a]")
 
     cmd = ["ffmpeg", "-y"] + inputs + [
         "-filter_complex", ";".join(fc),
@@ -235,7 +254,7 @@ def _as_list(m):
 
 
 def render(work, audios, media, words, cfg, fast=False, trans=0.6,
-           scenes=None, music_path=None, logo=None, outro=None):
+           scenes=None, music_path=None, logo=None, outro=None, sfx=None):
     w, h, crf = _q(fast)
     durs = [a["duration"] for a in audios]
     has_outro = bool(outro and outro.get("path") and outro.get("duration"))
@@ -301,8 +320,16 @@ def render(work, audios, media, words, cfg, fast=False, trans=0.6,
         txt = ""
         if scenes and i < len(scenes):
             txt = (scenes[i].get("text") or "").strip()
-        if txt:
-            labels.append((cursor + 0.4, cursor + 0.4 + min(3.5, a["duration"] * 0.6), txt))
+        chapter = f"{i + 1:02d} · {txt}" if txt else f"CHAPTER {i + 1:02d}"
+        labels.append((
+            cursor + 0.3,
+            cursor + 0.3 + min(3.2, a["duration"] * 0.45),
+            chapter,
+        ))
+        # beech me chhota hook — 12s se lambe scenes me curiosity banaye rakhe
+        if a["duration"] > 12 and txt:
+            mid = cursor + a["duration"] * 0.52
+            labels.append((mid, mid + 2.2, txt))
         cursor += a["duration"]
 
     _ass(
@@ -319,5 +346,6 @@ def render(work, audios, media, words, cfg, fast=False, trans=0.6,
         log(f"music: {os.path.basename(music)}")
     total = sum(durs) + (outro["duration"] if has_outro else 0.0)
     out = os.path.join(work, "final.mp4")
-    _final(work, vis, vpath, music, total, out, w, h, crf, "veryfast", logo=logo)
+    _final(work, vis, vpath, music, total, out, w, h, crf, "veryfast",
+           logo=logo, sfx=sfx)
     return out
